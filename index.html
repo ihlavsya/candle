@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Candle">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Candle</title>
+<style>
+  :root {
+    --u: min(1.2vw, 0.55vh);
+    --glow: 1;
+  }
+  @supports (height: 1dvh) {
+    :root { --u: min(1.2vw, 0.55dvh); }
+  }
+
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: #000;
+    overflow: hidden;
+    touch-action: none;
+    overscroll-behavior: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    cursor: none;
+  }
+
+  .scene {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .stage {
+    position: relative;
+    width: calc(40 * var(--u));
+    height: calc(100 * var(--u));
+  }
+
+  .halo {
+    position: absolute;
+    left: 50%;
+    top: calc(33 * var(--u));
+    width: calc(180 * var(--u));
+    height: calc(180 * var(--u));
+    transform: translate(-50%, -50%) scale(calc(0.92 + var(--glow) * 0.08));
+    background: radial-gradient(circle,
+      rgba(255, 170, 70, 0.28) 0%,
+      rgba(255, 130, 40, 0.11) 22%,
+      rgba(255, 100, 20, 0.035) 42%,
+      transparent 62%);
+    opacity: var(--glow);
+    pointer-events: none;
+  }
+
+  .floor {
+    position: absolute;
+    left: 50%;
+    top: calc(100 * var(--u));
+    width: calc(60 * var(--u));
+    height: calc(6 * var(--u));
+    transform: translate(-50%, -50%);
+    background: radial-gradient(ellipse at center, rgba(255, 150, 60, 0.18), transparent 70%);
+    opacity: var(--glow);
+  }
+
+  /* candle: static wax + a light layer on top that follows the flame */
+  .candle, .wax-light {
+    position: absolute;
+    left: 50%;
+    top: calc(43 * var(--u));
+    width: calc(20 * var(--u));
+    height: calc(57 * var(--u));
+    transform: translateX(-50%);
+    overflow: visible;
+  }
+  .wax-light {
+    opacity: var(--glow);
+    pointer-events: none;
+  }
+
+  .flame {
+    position: absolute;
+    left: 50%;
+    top: calc(1.5 * var(--u));
+    width: calc(30 * var(--u));
+    height: calc(48 * var(--u));
+    transform: translateX(-50%);
+    overflow: visible;
+    mix-blend-mode: screen;
+    z-index: 3;
+  }
+
+  .hint {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(env(safe-area-inset-bottom) + 28px);
+    text-align: center;
+    font: 14px/1.4 -apple-system, system-ui, sans-serif;
+    color: rgba(255, 220, 180, 0.45);
+    opacity: 0;
+    transition: opacity 1.2s ease;
+    pointer-events: none;
+  }
+  .hint.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="scene">
+  <div class="stage">
+    <div class="halo"></div>
+    <div class="floor"></div>
+
+    <!-- wax: viewBox units are 1/10 of --u -->
+    <svg class="candle" viewBox="0 0 200 570" aria-hidden="true">
+      <defs>
+        <path id="waxShape" d="M 20 30 L 20 558 A 80 10 0 0 0 180 558 L 180 30
+          C 180 20 150 14 120 15.5 C 100 16.5 80 13 55 15 C 35 17 20 22 20 30 Z" />
+        <clipPath id="waxClip"><use href="#waxShape" /></clipPath>
+
+        <linearGradient id="waxBody" gradientUnits="userSpaceOnUse" x1="20" y1="0" x2="180" y2="0">
+          <stop offset="0"    stop-color="#4a301c" />
+          <stop offset="0.08" stop-color="#8c6a48" />
+          <stop offset="0.22" stop-color="#cfae82" />
+          <stop offset="0.40" stop-color="#efd9b2" />
+          <stop offset="0.50" stop-color="#f7e5c2" />
+          <stop offset="0.62" stop-color="#e8cfa4" />
+          <stop offset="0.80" stop-color="#b8946a" />
+          <stop offset="0.93" stop-color="#7a5a3c" />
+          <stop offset="1"    stop-color="#432b19" />
+        </linearGradient>
+
+        <!-- the flame is the only light: wax gets darker away from it -->
+        <linearGradient id="waxFalloff" gradientUnits="userSpaceOnUse" x1="0" y1="30" x2="0" y2="570">
+          <stop offset="0"    stop-color="#2a1206" stop-opacity="0" />
+          <stop offset="0.12" stop-color="#2a1206" stop-opacity="0.12" />
+          <stop offset="0.45" stop-color="#1a0b04" stop-opacity="0.45" />
+          <stop offset="1"    stop-color="#0a0402" stop-opacity="0.7" />
+        </linearGradient>
+
+        <radialGradient id="lipFill" gradientUnits="userSpaceOnUse" cx="100" cy="28" r="80"
+          gradientTransform="translate(100 28) scale(1 0.2) translate(-100 -28)">
+          <stop offset="0"   stop-color="#fff3d6" />
+          <stop offset="0.6" stop-color="#f4dfb6" />
+          <stop offset="1"   stop-color="#d2b48a" />
+        </radialGradient>
+
+        <radialGradient id="poolFill" gradientUnits="userSpaceOnUse" cx="100" cy="32" r="63"
+          gradientTransform="translate(100 32) scale(1 0.16) translate(-100 -32)">
+          <stop offset="0"    stop-color="#ffe4a6" />
+          <stop offset="0.45" stop-color="#f6cf88" />
+          <stop offset="0.85" stop-color="#e2ad68" />
+          <stop offset="1"    stop-color="#c99555" />
+        </radialGradient>
+
+        <filter id="waxGrain" x="0" y="0" width="100%" height="100%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.8 0.18" numOctaves="2" seed="7" />
+          <feColorMatrix type="matrix" values="
+            0 0 0 0 0.22
+            0 0 0 0 0.14
+            0 0 0 0 0.08
+            1.6 0 0 0 -0.62" />
+        </filter>
+        <filter id="tinyBlur" x="-20%" y="-50%" width="140%" height="200%">
+          <feGaussianBlur stdDeviation="0.7" />
+        </filter>
+      </defs>
+
+      <use href="#waxShape" fill="url(#waxBody)" />
+      <rect x="0" y="0" width="200" height="570" filter="url(#waxGrain)" opacity="0.22" clip-path="url(#waxClip)" />
+
+      <rect x="0" y="0" width="200" height="570" fill="url(#waxFalloff)" clip-path="url(#waxClip)" />
+
+      <!-- melted top: uneven lip around a sunken pool of liquid wax -->
+      <path fill="url(#lipFill)" d="M 20 30 C 20 22 35 17 55 15 C 80 13 100 16.5 120 15.5
+        C 150 14 180 20 180 30 C 180 38.3 144 45 100 45 C 56 45 20 38.3 20 30 Z" />
+      <path fill="none" stroke="#fff0d0" stroke-opacity="0.55" stroke-width="1.2"
+        d="M 180 30 C 180 38.3 144 45 100 45 C 56 45 20 38.3 20 30" />
+      <ellipse cx="100" cy="33" rx="63" ry="9.5" fill="url(#poolFill)" />
+      <path fill="none" stroke="#8a5a2a" stroke-opacity="0.35" stroke-width="1"
+        d="M 37 33 A 63 9.5 0 0 0 163 33" />
+      <path fill="none" stroke="#fff6e0" stroke-opacity="0.6" stroke-width="1.4" filter="url(#tinyBlur)"
+        d="M 40 31.5 A 61 8.5 0 0 1 160 31.5" />
+    </svg>
+
+    <!-- warm light from the flame, seen through the wax -->
+    <svg class="wax-light" viewBox="0 0 200 570" aria-hidden="true">
+      <defs>
+        <radialGradient id="glowNear" gradientUnits="userSpaceOnUse" cx="100" cy="36" r="85"
+          gradientTransform="translate(100 36) scale(1 0.6) translate(-100 -36)">
+          <stop offset="0"   stop-color="#ffa850" stop-opacity="0.55" />
+          <stop offset="0.5" stop-color="#ff8c3a" stop-opacity="0.22" />
+          <stop offset="1"   stop-color="#ff7020" stop-opacity="0" />
+        </radialGradient>
+        <radialGradient id="glowFar" gradientUnits="userSpaceOnUse" cx="100" cy="30" r="100"
+          gradientTransform="translate(100 30) scale(1 2.3) translate(-100 -30)">
+          <stop offset="0" stop-color="#ff9640" stop-opacity="0.2" />
+          <stop offset="1" stop-color="#ff7020" stop-opacity="0" />
+        </radialGradient>
+        <radialGradient id="poolGlow" gradientUnits="userSpaceOnUse" cx="100" cy="33" r="60"
+          gradientTransform="translate(100 33) scale(1 0.17) translate(-100 -33)">
+          <stop offset="0"   stop-color="#fff0c8" stop-opacity="0.8" />
+          <stop offset="0.6" stop-color="#ffc070" stop-opacity="0.2" />
+          <stop offset="1"   stop-color="#ff9a40" stop-opacity="0" />
+        </radialGradient>
+        <filter id="reflectBlur" x="-100%" y="-200%" width="300%" height="500%">
+          <feGaussianBlur stdDeviation="1.6" />
+        </filter>
+      </defs>
+      <g clip-path="url(#waxClip)">
+        <rect x="0" y="0" width="200" height="570" fill="url(#glowFar)" />
+        <rect x="0" y="0" width="200" height="570" fill="url(#glowNear)" />
+      </g>
+      <ellipse cx="100" cy="33" rx="63" ry="9.5" fill="url(#poolGlow)" />
+      <ellipse cx="100" cy="37.5" rx="4" ry="2.4" fill="#fff6dc" opacity="0.8" filter="url(#reflectBlur)" />
+    </svg>
+
+    <svg class="flame" viewBox="0 0 100 160" aria-hidden="true">
+      <defs>
+        <filter id="blurGlow" x="-100%" y="-100%" width="300%" height="300%">
+          <feGaussianBlur stdDeviation="8" />
+        </filter>
+        <filter id="blurHalo" x="-60%" y="-60%" width="220%" height="220%">
+          <feGaussianBlur stdDeviation="3.2" />
+        </filter>
+        <filter id="blurEdge" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="1.2" />
+        </filter>
+        <filter id="blurCore" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="2" />
+        </filter>
+        <filter id="blurEmber" x="-200%" y="-200%" width="500%" height="500%">
+          <feGaussianBlur stdDeviation="1.4" />
+        </filter>
+
+        <!-- yellow body: dim at the very base (blue/dark zone), orange and fading at the tip -->
+        <linearGradient id="bodyGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0"    stop-color="#ff5a08" stop-opacity="0" />
+          <stop offset="0.07" stop-color="#ff7412" stop-opacity="0.7" />
+          <stop offset="0.24" stop-color="#ff9e2a" stop-opacity="0.95" />
+          <stop offset="0.50" stop-color="#ffc458" />
+          <stop offset="0.72" stop-color="#ffdc8c" />
+          <stop offset="0.84" stop-color="#ffcf80" stop-opacity="0.8" />
+          <stop offset="0.93" stop-color="#ff9238" stop-opacity="0.3" />
+          <stop offset="1"    stop-color="#ff7a20" stop-opacity="0" />
+        </linearGradient>
+        <linearGradient id="coreGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0"    stop-color="#fff0c0" stop-opacity="0" />
+          <stop offset="0.25" stop-color="#fff6da" stop-opacity="0.85" />
+          <stop offset="0.6"  stop-color="#ffffff" />
+          <stop offset="0.85" stop-color="#fffae6" stop-opacity="0.85" />
+          <stop offset="1"    stop-color="#ffe9b0" stop-opacity="0" />
+        </linearGradient>
+        <!-- blue only shows as a cup around the bottom of the flame -->
+        <linearGradient id="fadeUp" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0.55" stop-color="#000" />
+          <stop offset="0.95" stop-color="#fff" />
+        </linearGradient>
+        <mask id="blueMask" maskContentUnits="objectBoundingBox">
+          <rect x="-0.5" y="-0.5" width="2" height="2" fill="url(#fadeUp)" />
+        </mask>
+        <linearGradient id="wickGrad" gradientUnits="userSpaceOnUse" x1="0" y1="150" x2="0" y2="130">
+          <stop offset="0"    stop-color="#5a4632" />
+          <stop offset="0.3"  stop-color="#1c120a" />
+          <stop offset="1"    stop-color="#080403" />
+        </linearGradient>
+      </defs>
+
+      <path id="glow"  fill="#ff7c1c" opacity="0.5"  filter="url(#blurGlow)" />
+      <path id="halo"  fill="#ffad42" opacity="0.4" filter="url(#blurHalo)" />
+      <path id="blue"  fill="#2a48e0" fill-opacity="0.1" stroke="#4d78ff" stroke-opacity="0.7" stroke-width="2.2"
+                       filter="url(#blurEdge)" mask="url(#blueMask)" />
+      <path id="body"  fill="url(#bodyGrad)" filter="url(#blurEdge)" />
+      <path id="wick"  fill="none" stroke="url(#wickGrad)" stroke-width="2.2" stroke-linecap="round" />
+      <circle id="emberGlow" r="3" fill="#ff5a10" opacity="0.6" filter="url(#blurEmber)" />
+      <circle id="ember" r="1.3" fill="#ff7a2e" />
+      <path id="core"  fill="url(#coreGrad)" filter="url(#blurCore)" />
+    </svg>
+  </div>
+</div>
+<div class="hint" id="hint"></div>
+
+<script>
+  const BASE_X = 50;
+  const BASE_Y = 140;
+  const WICK_BASE_Y = 149;
+
+  const el = {
+    root: document.documentElement,
+    glow: document.getElementById("glow"),
+    halo: document.getElementById("halo"),
+    body: document.getElementById("body"),
+    blue: document.getElementById("blue"),
+    core: document.getElementById("core"),
+    wick: document.getElementById("wick"),
+    ember: document.getElementById("ember"),
+    emberGlow: document.getElementById("emberGlow"),
+    hint: document.getElementById("hint"),
+  };
+
+  // Candle-flame teardrop: round base at (BASE_X, baseY), widest near the bottom,
+  // long taper to a tip. The tip leans by tipShift; the middle leans less (bend).
+  const buildFlamePath = ({ width, height, baseY, tipShift, bend = 0.35 }) => {
+    const half = width / 2;
+    const midX = BASE_X + tipShift * bend;
+    const tipX = BASE_X + tipShift;
+    const tipY = baseY - height;
+    const shoulderY = baseY - height * 0.24;
+    return [
+      `M ${tipX} ${tipY}`,
+      `C ${tipX + half * 0.25} ${baseY - height * 0.72}, ${midX + half * 1.04} ${baseY - height * 0.5}, ${midX + half} ${shoulderY}`,
+      `C ${midX + half * 0.96} ${baseY - height * 0.05}, ${BASE_X + half * 0.5} ${baseY + height * 0.015}, ${BASE_X} ${baseY}`,
+      `C ${BASE_X - half * 0.5} ${baseY + height * 0.015}, ${midX - half * 0.96} ${baseY - height * 0.05}, ${midX - half} ${shoulderY}`,
+      `C ${midX - half * 1.04} ${baseY - height * 0.5}, ${tipX - half * 0.25} ${baseY - height * 0.72}, ${tipX} ${tipY}`,
+      "Z",
+    ].join(" ");
+  };
+
+  const phases = Array.from({ length: 6 }, () => Math.random() * Math.PI * 2);
+
+  const smoothWave = (t, speed, phase) =>
+    Math.sin(t * speed + phase) * 0.55 +
+    Math.sin(t * speed * 2.3 + phase * 1.7) * 0.3 +
+    Math.sin(t * speed * 5.1 + phase * 0.6) * 0.15;
+
+  const flicker = { value: 0, target: 0 };
+  const gust = { strength: 0 };
+
+  const stepFlicker = () => {
+    if (Math.random() < 0.12) flicker.target = Math.random() - 0.5;
+    flicker.value += (flicker.target - flicker.value) * 0.18;
+    if (Math.random() < 0.0015) gust.strength = 0.6 + Math.random() * 0.6;
+    gust.strength *= 0.985;
+  };
+
+  const render = (now) => {
+    const t = now / 1000;
+    stepFlicker();
+
+    const gustSway = gust.strength * Math.sin(t * 9 + phases[5]) * 6;
+    const sway = smoothWave(t, 0.9, phases[0]) * 3 + flicker.value * 1.5 + gustSway;
+    const stretch = 1 + smoothWave(t, 1.6, phases[1]) * 0.05 + flicker.value * 0.08 + gust.strength * 0.08;
+    const tipFlutter = smoothWave(t, 7.5, phases[3]) * 0.8;
+    const glow = 0.88 + smoothWave(t, 2.1, phases[2]) * 0.07 + flicker.value * 0.1;
+
+    el.glow.setAttribute("d", buildFlamePath({ width: 44, height: 124 * stretch, baseY: BASE_Y + 6, tipShift: sway * 1.3 }));
+    el.halo.setAttribute("d", buildFlamePath({ width: 30, height: 108 * stretch, baseY: BASE_Y + 2, tipShift: sway * 1.15 }));
+    el.blue.setAttribute("d", buildFlamePath({ width: 17, height: 26, baseY: BASE_Y + 1.5, tipShift: sway * 0.12 }));
+    el.body.setAttribute("d", buildFlamePath({ width: 22 / Math.sqrt(stretch), height: 100 * stretch, baseY: BASE_Y, tipShift: sway + tipFlutter }));
+    el.core.setAttribute("d", buildFlamePath({ width: 11, height: 56 * stretch, baseY: BASE_Y - 5, tipShift: sway * 0.5 }));
+
+    // wick: straight from the wax, curls over at the top where it glows
+    const lean = sway * 0.05;
+    const tipX = BASE_X + 3.2 + lean;
+    const tipY = 130.5;
+    el.wick.setAttribute("d", `M ${BASE_X} ${WICK_BASE_Y} Q ${BASE_X - 0.3} 137 ${BASE_X + 0.8 + lean} 132.5 Q ${BASE_X + 1.8 + lean} 130 ${tipX} ${tipY}`);
+    for (const ember of [el.ember, el.emberGlow]) {
+      ember.setAttribute("cx", tipX);
+      ember.setAttribute("cy", tipY);
+    }
+
+    el.root.style.setProperty("--glow", glow.toFixed(3));
+    requestAnimationFrame(render);
+  };
+  requestAnimationFrame(render);
+
+  // ---- keep screen on ----
+  let wakeLock = null;
+  const keepScreenOn = async () => {
+    if (wakeLock || !("wakeLock" in navigator) || document.visibilityState !== "visible") return;
+    try {
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeLock.addEventListener("release", () => { wakeLock = null; });
+    } catch { /* not allowed yet; retry on next tap */ }
+  };
+  document.addEventListener("visibilitychange", keepScreenOn);
+  keepScreenOn();
+
+  // ---- fullscreen ----
+  const isFullscreen = () => Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  const enterFullscreen = () => {
+    if (isFullscreen()) return;
+    const target = document.documentElement;
+    if (target.requestFullscreen) target.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
+    else if (target.webkitRequestFullscreen) target.webkitRequestFullscreen();
+  };
+  const canFullscreen = Boolean(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+
+  document.addEventListener("pointerdown", () => {
+    enterFullscreen();
+    keepScreenOn();
+    el.hint.classList.remove("show");
+  });
+
+  // ---- one-time hint, hidden when already opened from the home screen ----
+  const isStandalone = navigator.standalone === true || matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches;
+  const isIOS = /iPhone|iPod/.test(navigator.userAgent);
+  const hintText = isStandalone ? "" : isIOS ? "Share → Add to Home Screen for fullscreen" : canFullscreen ? "Tap for fullscreen" : "";
+  if (hintText) {
+    el.hint.textContent = hintText;
+    setTimeout(() => el.hint.classList.add("show"), 800);
+    setTimeout(() => el.hint.classList.remove("show"), 5000);
+  }
+</script>
+</body>
+</html>
